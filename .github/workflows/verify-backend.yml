@@ -1,0 +1,56 @@
+name: Verify Worker backend
+
+on:
+  push:
+    paths: &paths
+      - '_worker.js'
+      - 'backend/**'
+      - '.github/workflows/verify-backend.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: backend-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { node: 24, task: test }
+          - { node: 26, task: test }
+          - { node: 24, task: runtime }
+          - { node: 24, task: bench }
+    name: ${{ matrix.task }} · Node ${{ matrix.node }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: node --check _worker.js
+      - if: matrix.task == 'runtime'
+        working-directory: backend
+        run: npm ci --ignore-scripts --no-fund --no-audit
+      - working-directory: backend
+        env:
+          TASK: ${{ matrix.task }}
+        run: |
+          set -o pipefail
+          npm run "$TASK" | tee "$RUNNER_TEMP/results.txt"
+          if [ "$TASK" != test ]; then
+            echo '~~~text' >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/results.txt" >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,5 +1,5 @@
 ﻿const Version = '2026-12-15 15:09:14';
-let config_JSON, 缓存SOCKS5白名单 = null, 调试日志打印 = false;
+let 缓存SOCKS5白名单 = null, 调试日志打印 = false;
 let SOCKS5白名单 = ['*tapecontent.net', '*cloudatacdn.com', '*loadshare.org', '*cdn-centaurus.com', 'scholar.google.com'];
 const Pages静态页面 = 'https://edt-pages.github.io', EDT_版本号 = Number(String(Version).replace(/\D+/g, ''));
 ///////////////////////////////////////////////////////全局常量和工具函数///////////////////////////////////////////////
@@ -17,6 +17,7 @@ const 汇聚订阅_UA = 'v2rayN/edge' + 'tunnel (https://github.com/' + 特征�
 ///////////////////////////////////////////////////////主程序入口///////////////////////////////////////////////
 export default {
 	async fetch(request, env, ctx) {
+		let config_JSON;
 		let 请求URL文本 = request.url.replace(/%5[Cc]/g, '').replace(/\\/g, '');
 		const 请求URL锚点索引 = 请求URL文本.indexOf('#');
 		const 请求URL主体部分 = 请求URL锚点索引 === -1 ? 请求URL文本 : 请求URL文本.slice(0, 请求URL锚点索引);
@@ -29,10 +30,14 @@ export default {
 		const upgradeHeader = (request.headers.get('Upgrade') || '').toLowerCase(), contentType = (request.headers.get('content-type') || '').toLowerCase();
 		const 管理员密码 = env.ADMIN || env.admin || env.PASSWORD || env.password || env.pswd || env.TOKEN || env.KEY || env.UUID || env.uuid;
 		const 加密秘钥 = env.KEY || '勿动此默认密钥，有需求请自行通过添加变量KEY进行修改';
-		const userIDMD5 = await MD5MD5(管理员密码 + 加密秘钥);
 		const uuidRegex = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/;
 		const envUUID = env.UUID || env.uuid;
-		const userID = (envUUID && uuidRegex.test(envUUID)) ? envUUID.toLowerCase() : [userIDMD5.slice(0, 8), userIDMD5.slice(8, 12), '4' + userIDMD5.slice(13, 16), '8' + userIDMD5.slice(17, 20), userIDMD5.slice(20)].join('-');
+		let userID;
+		if (envUUID && uuidRegex.test(envUUID)) userID = envUUID.toLowerCase();
+		else {
+			const userIDMD5 = await MD5MD5(管理员密码 + 加密秘钥);
+			userID = [userIDMD5.slice(0, 8), userIDMD5.slice(8, 12), '4' + userIDMD5.slice(13, 16), '8' + userIDMD5.slice(17, 20), userIDMD5.slice(20)].join('-');
+		}
 		const hosts = env.HOST ? (await 整理成数组(env.HOST)).map(h => h.toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0]) : [url.hostname];
 		const host = hosts[0];
 		const 访问路径 = url.pathname.slice(1).toLowerCase();
@@ -96,7 +101,8 @@ export default {
 				} else if (访问路径 === 'login') {//处理登录页面和登录请求
 					const cookies = request.headers.get('Cookie') || '';
 					const authCookie = cookies.split(';').find(c => c.trim().startsWith('auth='))?.split('=')[1];
-					if (authCookie == await MD5MD5(UA + 加密秘钥 + 管理员密码)) return new Response('重定向中...', { status: 302, headers: { 'Location': '/admin' } });
+					const session = authCookie ? await MD5MD5(UA + 加密秘钥 + 管理员密码) : null;
+					if (session && authCookie === session) return new Response('重定向中...', { status: 302, headers: { 'Location': '/admin' } });
 					if (request.method === 'POST') {
 						const formData = await request.text();
 						const params = new URLSearchParams(formData);
@@ -104,7 +110,7 @@ export default {
 						if (输入密码 === (typeof 管理员密码 === 'string' ? 管理员密码.replace(/[\r\n]/g, '') : 管理员密码)) {
 							// 密码正确，设置cookie并返回成功标记
 							const 响应 = new Response(JSON.stringify({ success: true }), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
-							响应.headers.set('Set-Cookie', `auth=${await MD5MD5(UA + 加密秘钥 + 管理员密码)}; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Lax`);
+							响应.headers.set('Set-Cookie', `auth=${session ?? await MD5MD5(UA + 加密秘钥 + 管理员密码)}; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Lax`);
 							return 响应;
 						}
 					}
@@ -115,7 +121,7 @@ export default {
 					// 没有cookie或cookie错误，跳转到/login页面
 					if (!authCookie || authCookie !== await MD5MD5(UA + 加密秘钥 + 管理员密码)) return new Response('重定向中...', { status: 302, headers: { 'Location': '/login' } });
 					if (访问路径 === 'admin/log.json') {// 读取日志内容
-						const 读取日志内容 = await env.KV.get('log.json') || '[]';
+						const 读取日志内容 = await env.KV.get('log.json', 'stream') || '[]';
 						return new Response(读取日志内容, { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
 					} else if (区分大小写访问路径 === 'admin/getCloudflareUsage') {// 查询请求量
 						try {
@@ -210,8 +216,6 @@ export default {
 						return new Response(JSON.stringify(检测代理响应, null, 2), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
 					}
 
-					config_JSON = await 读取config_JSON(env, host, userID, UA);
-
 					if (访问路径 === 'admin/init') {// 重置配置为默认值
 						try {
 							config_JSON = await 读取config_JSON(env, host, userID, UA, true);
@@ -222,7 +226,9 @@ export default {
 							const errorResponse = { msg: '配置重置失败，失败原因：' + err.message, error: err.message };
 							return new Response(JSON.stringify(errorResponse, null, 2), { status: 500, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
 						}
-					} else if (request.method === 'POST') {// 处理 KV 操作（POST 请求）
+					}
+					config_JSON = await 读取config_JSON(env, host, userID, UA);
+					if (request.method === 'POST') {// 处理 KV 操作（POST 请求）
 						if (访问路径 === 'admin/config.json') { // 保存config.json配置
 							try {
 								const newConfig = await request.json();
@@ -311,14 +317,16 @@ export default {
 					const 请求TOKEN = url.searchParams.get('token');
 					const 用户客户端请求订阅 = 请求TOKEN === 订阅TOKEN;
 					const 当前日序号 = Math.floor(Date.now() / 86400000);
-					const 订阅转换后端TOKEN种子 = base64SecretEncode(订阅TOKEN, userID);
-					const [今日订阅转换后端专属TOKEN, 昨日订阅转换后端专属TOKEN] = await Promise.all([
-						MD5MD5(订阅转换后端TOKEN种子 + 当前日序号),
-						MD5MD5(订阅转换后端TOKEN种子 + (当前日序号 - 1)),
-					]);
-					const 订阅转换后端请求订阅 = 请求TOKEN === 今日订阅转换后端专属TOKEN || 请求TOKEN === 昨日订阅转换后端专属TOKEN;
+					let 今日订阅转换后端专属TOKEN, 订阅转换后端请求订阅 = false;
+					let 令牌种子;
+					const 当日令牌 = day => MD5MD5((令牌种子 ??= base64SecretEncode(订阅TOKEN, userID)) + day);
+					if (!用户客户端请求订阅 && !作为优选订阅生成器 && 请求TOKEN) {
+						const [today, yesterday] = await Promise.all([当日令牌(当前日序号), 当日令牌(当前日序号 - 1)]);
+						今日订阅转换后端专属TOKEN = today;
+						订阅转换后端请求订阅 = 请求TOKEN === today || 请求TOKEN === yesterday;
+					}
 					if (用户客户端请求订阅 || 订阅转换后端请求订阅 || 作为优选订阅生成器) {
-						config_JSON = await 读取config_JSON(env, host, userID, UA);
+						config_JSON = await 读取config_JSON(env, host, userID, UA, false, 订阅TOKEN);
 						if (作为优选订阅生成器) ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Get_Best_SUB', config_JSON, false));
 						else ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Get_SUB', config_JSON));
 						const ua = UA.toLowerCase();
@@ -359,11 +367,10 @@ export default {
 							let 完整优选IP = [], 其他节点LINK = '', 反代IP池 = [];
 
 							if (!url.searchParams.has('sub') && config_JSON.优选订阅生成.local) { // 本地生成订阅
-								const 完整优选列表 = config_JSON.优选订阅生成.本地IP库.随机IP ? (
-									await 生成随机IP(request, config_JSON.优选订阅生成.本地IP库.随机数量, config_JSON.优选订阅生成.本地IP库.指定端口)
-								)[0] : await env.KV.get('ADD.txt') ? await 整理成数组(await env.KV.get('ADD.txt')) : (
-									await 生成随机IP(request, config_JSON.优选订阅生成.本地IP库.随机数量, config_JSON.优选订阅生成.本地IP库.指定端口)
-								)[0];
+								const 本地库 = config_JSON.优选订阅生成.本地IP库;
+								const 本地地址 = 本地库.随机IP ? null : await env.KV.get('ADD.txt');
+								const 完整优选列表 = 本地地址 ? await 整理成数组(本地地址)
+									: (await 生成随机IP(request, 本地库.随机数量, 本地库.指定端口))[0];
 								const 优选API = [], 优选IP = [], 其他节点 = [];
 								for (const 元素 of 完整优选列表) {
 									if (元素.toLowerCase().startsWith('sub://')) {
@@ -460,6 +467,7 @@ export default {
 								}
 							}).filter(item => item !== null).join('\n');
 						} else { // 订阅转换
+							今日订阅转换后端专属TOKEN ??= await 当日令牌(当前日序号);
 							const 订阅转换URL = `${config_JSON.订阅转换配置.SUBAPI}/sub?target=${订阅类型}&url=${encodeURIComponent(url.protocol + '//' + url.host + '/sub?target=mixed&token=' + 今日订阅转换后端专属TOKEN + '&cnIspCode=' + 识别运营商(request) + (url.searchParams.has('sub') && url.searchParams.get('sub') != '' ? `&sub=${url.searchParams.get('sub')}` : ''))}&config=${encodeURIComponent(config_JSON.订阅转换配置.SUBCONFIG)}&emoji=${config_JSON.订阅转换配置.SUBEMOJI}&list=${config_JSON.订阅转换配置.SUBLIST}&scv=${config_JSON.跳过证书验证}&xudp=${config_JSON.订阅转换配置.XUDP}&udp=${config_JSON.订阅转换配置.UDP}&tls13=${config_JSON.订阅转换配置.TLS13}&append_type=${config_JSON.订阅转换配置.APPEND_TYPE}&sort=${config_JSON.订阅转换配置.SORT}&expand=${config_JSON.订阅转换配置.EXPAND}`;
 							try {
 								const response = await fetch(订阅转换URL, { headers: { 'User-Agent': 'Subconverter for ' + 订阅类型 + ' edge' + 'tunnel (https://github.com/' + 特征码字典[1] + '/edge' + 'tunnel) Uid/0x' + 本机标识头 + ' Version/' + EDT_版本号 } });
@@ -985,6 +993,26 @@ async function 读取埃克斯HTTP首包(reader, token) {
 	return null;
 }
 ///////////////////////////////////////////////////////////////////////gRPC传输数据///////////////////////////////////////////////
+function 编码响应帧(chunk) {
+	let length = chunk.byteLength;
+	const size = Math.max(1, Math.ceil((32 - Math.clz32(length)) / 7));
+	const payload = 1 + size + length;
+	const frame = new Uint8Array(5 + payload);
+	frame[1] = payload >>> 24;
+	frame[2] = payload >>> 16;
+	frame[3] = payload >>> 8;
+	frame[4] = payload;
+	frame[5] = 10;
+	let i = 6;
+	while (length >= 128) {
+		frame[i++] = (length & 127) | 128;
+		length >>>= 7;
+	}
+	frame[i++] = length;
+	frame.set(chunk, i);
+	return frame;
+}
+
 async function 处理gRPC请求(request, yourUUID, 反代上下文 = {}) {
 	if (!request.body) return new Response('Bad Request', { status: 400 });
 	const reader = request.body.getReader();
@@ -1010,7 +1038,7 @@ async function 处理gRPC请求(request, yourUUID, 反代上下文 = {}) {
 	return new Response(new ReadableStream({
 		async start(controller) {
 			let 已关闭 = false;
-			let 发送队列 = [];
+			const 发送队列 = [];
 			let 队列字节数 = 0;
 			let 刷新定时器 = null;
 			let 刷新Microtask已排队 = false;
@@ -1019,24 +1047,7 @@ async function 处理gRPC请求(request, yourUUID, 反代上下文 = {}) {
 				send(data) {
 					if (已关闭) return;
 					const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
-					const lenBytes数组 = [];
-					let remaining = chunk.byteLength >>> 0;
-					while (remaining > 127) {
-						lenBytes数组.push((remaining & 0x7f) | 0x80);
-						remaining >>>= 7;
-					}
-					lenBytes数组.push(remaining);
-					const lenBytes = new Uint8Array(lenBytes数组);
-					const protobufLen = 1 + lenBytes.length + chunk.byteLength;
-					const frame = new Uint8Array(5 + protobufLen);
-					frame[0] = 0;
-					frame[1] = (protobufLen >>> 24) & 0xff;
-					frame[2] = (protobufLen >>> 16) & 0xff;
-					frame[3] = (protobufLen >>> 8) & 0xff;
-					frame[4] = protobufLen & 0xff;
-					frame[5] = 0x0a;
-					frame.set(lenBytes, 6);
-					frame.set(chunk, 6 + lenBytes.length);
+					const frame = 编码响应帧(chunk);
 					发送队列.push(frame);
 					队列字节数 += frame.byteLength;
 					安排刷新发送队列();
@@ -1057,13 +1068,16 @@ async function 处理gRPC请求(request, yourUUID, 反代上下文 = {}) {
 					刷新定时器 = null;
 				}
 				if ((!force && 已关闭) || 队列字节数 === 0) return;
-				const out = new Uint8Array(队列字节数);
-				let offset = 0;
-				for (const item of 发送队列) {
-					out.set(item, offset);
-					offset += item.byteLength;
+				let out = 发送队列[0];
+				if (发送队列.length > 1) {
+					out = new Uint8Array(队列字节数);
+					let offset = 0;
+					for (const item of 发送队列) {
+						out.set(item, offset);
+						offset += item.byteLength;
+					}
 				}
-				发送队列 = [];
+				发送队列.length = 0;
 				队列字节数 = 0;
 				try {
 					controller.enqueue(out);
@@ -2589,7 +2603,7 @@ function 创建Grain收纳器(容量, 复制合包结果 = false) {
 			}
 			if (end === 头) return { chunk: first.chunk, items };
 
-			const output = (合包缓冲 ||= new Uint8Array(容量));
+			const output = 复制合包结果 ? new Uint8Array(totalBytes) : (合包缓冲 ||= new Uint8Array(容量));
 			output.set(first.chunk, 0);
 			let offset = first.chunk.byteLength;
 			while (头 < end) {
@@ -2601,8 +2615,7 @@ function 创建Grain收纳器(容量, 复制合包结果 = false) {
 				offset += next.chunk.byteLength;
 			}
 			压缩();
-			const bundled = output.subarray(0, totalBytes);
-			return { chunk: 复制合包结果 ? bundled.slice() : bundled, items };
+			return { chunk: 复制合包结果 ? output : output.subarray(0, totalBytes), items };
 		}
 	};
 }
@@ -2612,7 +2625,7 @@ function 创建上行Grain合包流(目标字节 = 上行合包目标字节) {
 		? new IdentityTransformStream()
 		: new TransformStream();
 	const writer = identity.writable.getWriter();
-	const 缓冲 = new Uint8Array(目标字节);
+	let 缓冲 = null;
 	let 缓冲长度 = 0;
 	let 定时器 = null;
 	let 在途写 = null;
@@ -2670,7 +2683,7 @@ function 创建上行Grain合包流(目标字节 = 上行合包目标字节) {
 				清理定时器();
 				await 串行写(output);
 			} else {
-				缓冲.set(data, 缓冲长度);
+				(缓冲 ??= new Uint8Array(目标字节)).set(data, 缓冲长度);
 				缓冲长度 += data.byteLength;
 				启动定时器();
 			}
@@ -2713,7 +2726,7 @@ function 创建上行写入队列({ 获取写入器, 获取连接任务 = null, 
 	const clear = (err = null) => {
 		const closeErr = err || (closed ? new Error(`${名称}: queue closed`) : null);
 		if (closeErr) {
-			grain.清空(item => settleCompletions(item.completions, closeErr));
+			grain.清空(item => item.completion?.reject(closeErr));
 			settleCompletions(activeCompletions, closeErr);
 			activeCompletions = null;
 		} else grain.清空();
@@ -2727,7 +2740,7 @@ function 创建上行写入队列({ 获取写入器, 获取连接任务 = null, 
 		let completions = null;
 		for (const item of packed.items) {
 			allowRetry = allowRetry && item.allowRetry;
-			if (item.completions) completions = completions ? completions.concat(item.completions) : item.completions;
+			if (item.completion) (completions ??= []).push(item.completion);
 		}
 		return { chunk: packed.chunk, allowRetry, completions };
 	};
@@ -2803,15 +2816,13 @@ function 创建上行写入队列({ 获取写入器, 获取连接任务 = null, 
 			try { 关闭连接?.(err) } catch (_) { }
 			throw err;
 		}
-		let completionPromise = null;
-		let completions = null;
-		if (waitForFlush) {
-			completions = [];
-			completionPromise = new Promise((resolve, reject) => completions.push({ resolve, reject }));
-		}
-		grain.收纳({ chunk, allowRetry, completions });
+		const item = { chunk, allowRetry, completion: null };
+		const flushed = waitForFlush ? new Promise((resolve, reject) => {
+			item.completion = { resolve: () => resolve(true), reject };
+		}) : true;
+		grain.收纳(item);
 		if (!draining) drain();
-		return waitForFlush ? completionPromise.then(() => true) : true;
+		return flushed;
 	};
 
 	return {
@@ -5377,25 +5388,59 @@ async function 请求日志记录(env, request, 访问IP, 请求类型 = "Get_SU
 		}
 		是否写入KV日志 = ['1', 'true'].includes(env.OFF_LOG) ? false : 是否写入KV日志;
 		if (!是否写入KV日志) return;
-		let 日志数组 = [];
-		const 现有日志 = await env.KV.get('log.json'), KV容量限制 = 4;//MB
-		if (现有日志) {
-			try {
-				日志数组 = JSON.parse(现有日志);
-				if (!Array.isArray(日志数组)) { 日志数组 = [日志内容] }
-				else if (请求类型 !== "Get_SUB") {
-					const 三十分钟前时间戳 = 当前时间.getTime() - 30 * 60 * 1000;
-					if (日志数组.some(log => log.TYPE !== "Get_SUB" && log.IP === 访问IP && log.URL === request.url && log.UA === (request.headers.get('User-Agent') || 'Unknown') && log.TIME >= 三十分钟前时间戳)) return;
-					日志数组.push(日志内容);
-					while (JSON.stringify(日志数组, null, 2).length > KV容量限制 * 1024 * 1024 && 日志数组.length > 0) 日志数组.shift();
-				} else {
-					日志数组.push(日志内容);
-					while (JSON.stringify(日志数组, null, 2).length > KV容量限制 * 1024 * 1024 && 日志数组.length > 0) 日志数组.shift();
-				}
-			} catch (e) { 日志数组 = [日志内容] }
-		} else { 日志数组 = [日志内容] }
-		await env.KV.put('log.json', JSON.stringify(日志数组, null, 2));
+		await 追加日志(env.KV, 日志内容);
 	} catch (error) { console.error(`日志记录失败: ${error.message}`) }
+}
+
+// JSON 数组中每条记录占一行。KV 元数据与值一起更新，旧版或手动写入的数据按普通 JSON 处理。
+const 日志上限 = 4 * 1024 * 1024;
+const 日志字节 = str => textEncoder.encode(str).byteLength;
+async function 追加日志(kv, entry) {
+	const key = 'log.json';
+	const { value, metadata } = typeof kv.getWithMetadata === 'function'
+		? await kv.getWithMetadata(key, 'text')
+		: { value: await kv.get(key) };
+	const fast = metadata?.format === 'rows-v1' && Number.isSafeInteger(metadata.bytes)
+		&& value?.startsWith('[') && value.endsWith(']') && metadata.bytes >= value.length;
+	let rows;
+	if (!fast || entry.TYPE !== 'Get_SUB') {
+		try { rows = value ? JSON.parse(value) : []; } catch { rows = []; }
+		if (!Array.isArray(rows)) rows = [];
+		if (entry.TYPE !== 'Get_SUB' && rows.some(row => row && row.TYPE !== 'Get_SUB'
+			&& row.IP === entry.IP && row.URL === entry.URL && row.UA === entry.UA
+			&& row.TIME >= entry.TIME - 1800000)) return;
+	}
+	const record = JSON.stringify(entry);
+	const size = 日志字节(record);
+	if (size + 2 > 日志上限) return;
+	let body, bytes;
+	if (fast && value.length > 2) {
+		let start = 1;
+		bytes = metadata.bytes + size + 2;
+		while (bytes > 日志上限) {
+			const boundary = value.indexOf(',\n', start);
+			if (boundary === -1) {
+				start = value.length - 1;
+				bytes = size + 2;
+				break;
+			}
+			bytes -= 日志字节(value.slice(start, boundary)) + 2;
+			start = boundary + 2;
+		}
+		body = start < value.length - 1 ? value.slice(start,-1) + ',\n' + record : record;
+	} else {
+		const parts = [record];
+		bytes = size + 2;
+		for (let i = rows.length - 1; i >= 0; i--) {
+			const line = JSON.stringify(rows[i]);
+			const extra = 日志字节(line) + 2;
+			if (bytes + extra > 日志上限) break;
+			bytes += extra;
+			parts.push(line);
+		}
+		body = parts.reverse().join(',\n');
+	}
+	await kv.put(key, '[' + body + ']', { metadata: { format: 'rows-v1', bytes } });
 }
 
 function 掩码敏感信息(文本, 前缀长度 = 3, 后缀长度 = 2) {
@@ -5409,18 +5454,18 @@ function 掩码敏感信息(文本, 前缀长度 = 3, 后缀长度 = 2) {
 	return `${前缀}${'*'.repeat(星号数量)}${后缀}`;
 }
 
+function 字节转十六进制(bytes) {
+	if (typeof bytes.toHex === 'function') return bytes.toHex();
+	let hex = '';
+	for (const byte of bytes) hex += byte.toString(16).padStart(2, '0');
+	return hex;
+}
+
 async function MD5MD5(文本) {
-	const 编码器 = new TextEncoder();
-
-	const 第一次哈希 = await crypto.subtle.digest('MD5', 编码器.encode(文本));
-	const 第一次哈希数组 = Array.from(new Uint8Array(第一次哈希));
-	const 第一次十六进制 = 第一次哈希数组.map(字节 => 字节.toString(16).padStart(2, '0')).join('');
-
-	const 第二次哈希 = await crypto.subtle.digest('MD5', 编码器.encode(第一次十六进制.slice(7, 27)));
-	const 第二次哈希数组 = Array.from(new Uint8Array(第二次哈希));
-	const 第二次十六进制 = 第二次哈希数组.map(字节 => 字节.toString(16).padStart(2, '0')).join('');
-
-	return 第二次十六进制.toLowerCase();
+	const first = await crypto.subtle.digest('MD5', textEncoder.encode(文本));
+	const middle = 字节转十六进制(new Uint8Array(first)).slice(7, 27);
+	const second = await crypto.subtle.digest('MD5', textEncoder.encode(middle));
+	return 字节转十六进制(new Uint8Array(second));
 }
 
 function 随机路径(完整节点路径 = "/") {
@@ -5604,7 +5649,28 @@ async function DoH查询(域名, 记录类型, DoH解析服务 = "https://cloudf
 	}
 }
 
-async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重置配置 = false) {
+async function 读取配置项(kv, reset) {
+	const keys = reset ? ['tg.json', 'cf.json'] : ['config.json', 'tg.json', 'cf.json'];
+	// KV 的批量读取只需一次往返。旧绑定或批量读取失败时，各项独立降级。
+	try {
+		const values = await kv.get(keys, 'text');
+		if (values instanceof Map) return key => values.get(key);
+	} catch {}
+	const results = await Promise.allSettled(keys.map(async key => kv.get(key)));
+	return key => {
+		const result = results[keys.indexOf(key)];
+		if (result?.status === 'rejected') throw result.reason;
+		return result?.value;
+	};
+}
+
+async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重置配置 = false, subscriptionToken = null) {
+	const 初始化开始时间 = performance.now();
+	let config_JSON;
+	const [配置项, 令牌] = await Promise.all([
+		读取配置项(env.KV, 重置配置),
+		subscriptionToken ?? MD5MD5(hostname + userID),
+	]);
 	const _p = 特征码字典[0];
 	const xmux默认值 = {
 		maxConnections: 4,
@@ -5614,7 +5680,7 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 		hMaxReusableSecs: 3600,
 		hKeepAlivePeriod: 0
 	}
-	const host = hostname, Ali_DoH = "https://dns.alidns.com/dns-query", ECH_SNI = "cloudflare-ech.com", 占位符 = '{{IP:PORT}}', 初始化开始时间 = performance.now(), 默认配置JSON = {
+	const host = hostname, Ali_DoH = "https://dns.alidns.com/dns-query", ECH_SNI = "cloudflare-ech.com", 占位符 = '{{IP:PORT}}', 创建默认配置 = () => ({
 		TIME: new Date().toISOString(),
 		HOST: host,
 		HOSTS: [hostname],
@@ -5653,7 +5719,7 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 			SUB: null,
 			SUBNAME: "edge" + "tunnel",
 			SUBUpdateTime: 3, // 订阅更新时间（小时）
-			TOKEN: await MD5MD5(hostname + userID),
+			TOKEN: 令牌,
 		},
 		订阅转换配置: {
 			SUBAPI: `https://SUBAPI.${特征码字典[1]}ssss.net`,
@@ -5718,19 +5784,19 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 				max: 100000,
 			},
 		}
-	};
+	});
 
 	try {
-		let configJSON = await env.KV.get('config.json');
-		if (!configJSON || 重置配置 == true) {
-			await env.KV.put('config.json', JSON.stringify(默认配置JSON, null, 2));
-			config_JSON = 默认配置JSON;
+		const configJSON = 配置项('config.json');
+		if (!configJSON) {
+			config_JSON = 创建默认配置();
+			await env.KV.put('config.json', JSON.stringify(config_JSON, null, 2));
 		} else {
 			config_JSON = JSON.parse(configJSON);
 		}
 	} catch (error) {
 		console.error(`读取config_JSON出错: ${error.message}`);
-		config_JSON = 默认配置JSON;
+		config_JSON = 创建默认配置();
 	}
 
 	if (!config_JSON.连接复用) config_JSON.连接复用 = { 启用: false, xmux: xmux默认值 };
@@ -5816,12 +5882,12 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 	config_JSON.LINK = config_JSON.协议类型 === 'ss'
 		? `${config_JSON.协议类型}://${btoa(config_JSON.SS.加密方式 + ':' + userID)}@${host}:${config_JSON.SS.TLS ? '443' : '80'}?${'plu' + 'gin='}${'v' + '2'}${encodeURIComponent(`${'ray' + '-plugin'};mode=websocket;host=${host};path=${((config_JSON.完整节点路径.includes('?') ? config_JSON.完整节点路径.replace('?', '?enc=' + config_JSON.SS.加密方式 + '&') : (config_JSON.完整节点路径 + '?enc=' + config_JSON.SS.加密方式)) + (config_JSON.SS.TLS ? ';tls' : ''))};mux=0`) + ECHLINK参数}#${encodeURIComponent(config_JSON.优选订阅生成.SUBNAME)}`
 		: `${config_JSON.协议类型}://${userID}@${host}:443?security=tls&type=${传输协议 + ECHLINK参数}&${域名字段名}=${host}&fp=${config_JSON.Fingerprint}&sni=${host}&${路径字段名}=${encodeURIComponent(传输路径参数值) + TLS分片参数}&encryption=none#${encodeURIComponent(config_JSON.优选订阅生成.SUBNAME)}`;
-	config_JSON.优选订阅生成.TOKEN = await MD5MD5(hostname + userID);
+	config_JSON.优选订阅生成.TOKEN = 令牌;
 
 	const 初始化TG_JSON = { BotToken: null, ChatID: null };
 	config_JSON.TG = { 启用: config_JSON.TG.启用 ? config_JSON.TG.启用 : false, ...初始化TG_JSON };
 	try {
-		const TG_TXT = await env.KV.get('tg.json');
+		const TG_TXT = 配置项('tg.json');
 		if (!TG_TXT) {
 			await env.KV.put('tg.json', JSON.stringify(初始化TG_JSON, null, 2));
 		} else {
@@ -5836,7 +5902,7 @@ async function 读取config_JSON(env, hostname, userID, UA = "Mozilla/5.0", 重�
 	const 初始化CF_JSON = { Email: null, GlobalAPIKey: null, AccountID: null, APIToken: null, UsageAPI: null };
 	config_JSON.CF = { ...初始化CF_JSON, Usage: { success: false, pages: 0, workers: 0, total: 0, max: 100000 } };
 	try {
-		const CF_TXT = await env.KV.get('cf.json');
+		const CF_TXT = 配置项('cf.json');
 		if (!CF_TXT) {
 			await env.KV.put('cf.json', JSON.stringify(初始化CF_JSON, null, 2));
 		} else {
