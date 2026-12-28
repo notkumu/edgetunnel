@@ -1,0 +1,32 @@
+{
+  "name": "edgetunnel-console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/standalone.ts",
+    "check": "vue-tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "e2e": "playwright test",
+    "bench": "node scripts/bench.ts",
+    "analyze": "node scripts/analyze.ts"
+  },
+  "dependencies": {
+    "@lucide/vue": "1.96.0",
+    "chart.js": "4.6.4",
+    "miuix-vue": "0.1.1",
+    "motion-v": "2.15.0",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@vitejs/plugin-vue": "6.1.2",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "vite": "8.4.6",
+    "vite-plugin-singlefile": "2.3.4",
+    "vue-tsc": "3.4.5"
+  }
+}

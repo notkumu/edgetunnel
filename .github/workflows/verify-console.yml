@@ -1,0 +1,71 @@
+name: Verify offline console
+
+on:
+  push:
+    paths: &inputs
+      - 'console/**'
+      - '_worker.js'
+      - '.github/workflows/verify-console.yml'
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: console-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: console
+
+jobs:
+  verify:
+    name: ${{ matrix.task }} · Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - { task: unit, node: 24 }
+          - { task: unit, node: 26 }
+          - { task: build, node: 24 }
+          - { task: chromium, node: 24 }
+          - { task: firefox, node: 24 }
+          - { task: webkit, node: 24 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - if: matrix.task == 'unit'
+        run: npm test
+      - if: matrix.task == 'build'
+        run: |
+          npm run check
+          npm run build
+          npm run analyze
+          npm run bench
+      - if: matrix.task != 'unit' && matrix.task != 'build'
+        env:
+          ENGINE: ${{ matrix.task }}
+        run: |
+          npx playwright install --with-deps "$ENGINE"
+          npm run build
+          npm run e2e -- --project="$ENGINE"
+      - if: matrix.task == 'build'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: edgetunnel-console
+          path: console/dist/index.html
+          if-no-files-found: error
+          retention-days: 7

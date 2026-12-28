@@ -1,0 +1,9 @@
+!package-lock.json
+/test-results/
+/playwright-report/
+/snapshots/
+/*.local
+/config.json
+/log.json
+/ADD.txt
+/.dev.vars*
