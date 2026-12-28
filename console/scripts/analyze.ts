@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 const worker = readFileSync(new URL("../../_worker.js", import.meta.url));
-const start = worker.indexOf("/*\n\nGenesis");
+const lfStart = worker.indexOf("/*\n\nGenesis");
+const start = lfStart >= 0 ? lfStart : worker.indexOf("/*\r\n\r\nGenesis");
 const tail =
   start >= 0 &&
   worker.indexOf("*/", start) === worker.lastIndexOf("*/") &&
